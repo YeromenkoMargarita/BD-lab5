@@ -5,10 +5,11 @@
     мінімальний ступінь          = 2  -> у внутрішнього вузла (не кореня) хоча б 2 дітей, 1 ключ;
     максимальна глибина          = 3  -> корінь, проміжний рівень, листки.
 
-Ключ — хеш імені (hash_fn.name_hash). Дані (ім'я і телефон) лежать ТІЛЬКИ в листках.
+Ключ — хеш імені (hash_fn.name_hash) без двох останніх цифр (довжини), тобто name_hash(name) // 100.
+Довжина не впливає на порядок, тому дерево порівнює хеші без неї. Дані (ім'я і телефон) лежать ТІЛЬКИ в листках.
 Внутрішні вузли зберігають лише ключі-роздільники, щоб знати, в яку дитину йти.
 Листки з'єднані між собою (next), як сторінки: дійшовши до однієї, наступну беремо без повернення в корінь.
-Якщо в двох імен однаковий хеш (у них збігаються перші 10 літер і довжина), обидва записи лежать під одним ключем.
+Імена з однаковими першими 10 літерами лежать під одним ключем і порівнюються посимвольно (alpha_key).
 """
 
 from hash_fn import alpha_key, decode, name_hash
@@ -21,7 +22,7 @@ MAX_DEPTH = 3
 
 class Leaf:
     def __init__(self):
-        self.keys = []       # хеші, за зростанням
+        self.keys = []       # ключі (хеш без довжини), за зростанням
         self.records = []    # records[i] — список записів (ім'я, телефон) з ключем keys[i]
         self.next = None     # наступний листок праворуч
         self.parent = None
@@ -87,7 +88,7 @@ class BPlusTree:
 
     def search(self, name):
         """Знайти людину за іменем. Повертає (список записів, листок-сторінка)."""
-        key = name_hash(name)
+        key = name_hash(name) // 100  # без довжини
         leaf = self.find_leaf(key)
         if key in leaf.keys:
             found = [r for r in leaf.records[leaf.keys.index(key)] if alpha_key(r[0]) == alpha_key(name)]
@@ -98,16 +99,16 @@ class BPlusTree:
         """Усі, чиє ім'я за абеткою після заданого (inclusive=True — разом із ним).
 
         Спускаємось до листка один раз, а далі йдемо по сторінках праворуч через next.
-        Хеш зберігає порядок абетки, тому більший ключ = ім'я далі в абетці.
+        Ключ (хеш без довжини) не порушує порядок абетки, тому більший ключ = ім'я далі в абетці.
         """
-        key = name_hash(name)
+        key = name_hash(name) // 100  # без довжини
         result = []
         leaf = self.find_leaf(key)
         while leaf:
             for k, recs in zip(leaf.keys, leaf.records):
                 if k > key:
                     result.extend(recs)
-                elif k == key:   # однаковий хеш: порівнюємо самі імена за абеткою
+                elif k == key:   # однаковий ключ (перші 10 літер): порівнюємо самі імена за абеткою
                     result.extend(r for r in recs if alpha_key(r[0]) > alpha_key(name)
                                   or (inclusive and alpha_key(r[0]) == alpha_key(name)))
             leaf = leaf.next
@@ -115,7 +116,7 @@ class BPlusTree:
 
     def less(self, name, inclusive=False):
         """Усі, чиє ім'я за абеткою перед заданим. Йдемо з першої сторінки, поки ключі менші."""
-        key = name_hash(name)
+        key = name_hash(name) // 100  # без довжини
         result = []
         for leaf in self.leaves():
             for k, recs in zip(leaf.keys, leaf.records):
@@ -131,10 +132,10 @@ class BPlusTree:
     # ---------- вставка ----------
 
     def insert(self, name, phone):
-        key = name_hash(name)
+        key = name_hash(name) // 100  # без довжини
         leaf = self.find_leaf(key)
 
-        if key in leaf.keys:                       # такий хеш уже є — додаємо запис до нього (за абеткою)
+        if key in leaf.keys:                       # такий ключ уже є — додаємо запис до нього (за абеткою)
             bucket = leaf.records[leaf.keys.index(key)]
             bucket.append((name, phone))
             bucket.sort(key=lambda r: alpha_key(r[0]))
@@ -245,7 +246,7 @@ class BPlusTree:
 
     def delete(self, name):
         """Видалити людину за іменем. Повертає True, якщо запис був."""
-        key = name_hash(name)
+        key = name_hash(name) // 100  # без довжини
         leaf = self.find_leaf(key)
         if key not in leaf.keys:
             return False
@@ -254,7 +255,7 @@ class BPlusTree:
         leaf.records[i] = [r for r in leaf.records[i] if alpha_key(r[0]) != alpha_key(name)]
         if len(leaf.records[i]) == before:
             return False
-        if leaf.records[i]:                        # під цим хешем ще хтось є — ключ лишається
+        if leaf.records[i]:                        # під цим ключем ще хтось є — ключ лишається
             return True
 
         del leaf.keys[i], leaf.records[i]
